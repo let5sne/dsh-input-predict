@@ -36,13 +36,14 @@ test("installed Gateway enforces Session resource authorization for plain JS Rem
   }();
   const gateway = new TypertGatewayService(ctx, {});
   const Remote = createRemoteService(protocol);
-  const service = new Remote(ctx, { sessionQuery: { inspectSession: async (id, get) => {
+  const serviceDeps = { sessions: { get: () => undefined }, sessionQuery: { readSurface: async () => {
     reads++;
-    return get({ surface: { nodes: [], contentGeneration: 0, replaceGeneration: 0 }, deriveMessages: () => [] });
-  } }, llm: { stream() {
+    return { events: [] };
+  }, observeSession: async () => { throw new Error("not used by the live/cold surface path"); } }, llm: { stream() {
     calls++;
     throw Error("never");
-  } }, agentDefaultModel: { currentSelection: () => ({ provider: "mock", model: "mock" }) } }, {});
+  } }, agentDefaultModel: { currentSelection: () => ({ provider: "mock", model: "mock" }) } };
+  const service = new Remote(ctx, serviceDeps, {});
   const owner = { id: "owner", ctx, principal: { kind: "owner" }, signal: new AbortController().signal, interactions: "answer" };
   const guest = { ...owner, id: "guest", principal: { kind: "guest" } };
   const request = { sessionId: "s1", requestId: "r1", draftRev: 1 };
@@ -58,7 +59,7 @@ test("installed Gateway enforces Session resource authorization for plain JS Rem
   let streamSignal;
   service.engine.dispose();
   const { createPredictor } = await import("../host/predictor.js");
-  service.engine = createPredictor({ sessionQuery: { inspectSession: async (id, get) => get({ surface: { nodes: [], contentGeneration: 0, replaceGeneration: 0 }, deriveMessages: () => [] }) }, agentDefaultModel: { currentSelection: () => ({ provider: "p", model: "m" }) }, llm: { stream(options) {
+  service.engine = createPredictor({ ...serviceDeps, llm: { stream(options) {
     streamSignal = options.signal;
     return { [Symbol.asyncIterator]() {
       return this;

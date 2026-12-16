@@ -7,10 +7,8 @@ function fixture(stream, config = {}) {
   const session = { surface: { nodes: [1, 2], contentGeneration: 1, replaceGeneration: 0 }, deriveMessages: () => messages };
   let calls = 0;
   let options;
-  const deps = { sessionQuery: { inspectSession: async (id, getter) => {
-    const result = getter(session);
-    assert.equal(typeof result?.then, "undefined");
-    return result;
+  const deps = { sessions: { get: () => session }, sessionQuery: { readSurface: async () => {
+    throw new Error("live session should not use the cold path");
   } }, agentDefaultModel: { currentSelection: () => ({ provider: "p", model: "m", reasoningEffort: "high" }) }, llm: { stream(o) {
     calls++;
     options = o;
@@ -54,7 +52,7 @@ test("rejects stale context before and after stream", async () => {
   assert.equal((await f.engine.predict(req({ contextVersion: "old" }))).error.code, "stale-context");
   assert.equal(f.calls, 0);
   f.deps.llm.stream = async function* () {
-    f.session.surface.contentGeneration++;
+    f.messages.push({ role: "assistant", content: [{ type: "text", text: "new turn" }] });
     yield* good();
   };
   assert.equal((await f.engine.predict(req({ contextVersion: f.version }))).error.code, "stale-context");
@@ -257,7 +255,7 @@ test("missing finish and tool output fail closed, next accepts a full draft", as
 test("snapshot is disabled without reading and times out slow preparation", { timeout: 200 }, async () => {
   const { createPredictor } = await load();
   let reads = 0;
-  const deps = { sessionQuery: { inspectSession() {
+  const deps = { sessions: { get: () => undefined }, sessionQuery: { readSurface() {
     reads++;
     return new Promise(() => {
     });
@@ -275,6 +273,48 @@ test("explicit reasoning effort is optional and never inherited", async () => {
   await f.engine.predict(req({ contextVersion: f.version }));
   assert.equal(f.options.reasoningEffort, "low");
   await f.engine.dispose();
+});
+test("cold sessions use sessionQuery.readSurface and the current model-visible surface", async () => {
+  const { createPredictor } = await load();
+  let readSurface = 0;
+  const surface = { events: [
+    { type: "system/message", seq: 0, data: { message: { role: "system", content: [{ type: "text", text: "hidden instructions" }] } } },
+    { type: "user/message", seq: 1, data: { role: "user", content: [{ type: "text", text: "cold question" }] } },
+    { type: "assistant/message", seq: 2, data: { message: { role: "assistant", content: [{ type: "text", text: "cold answer" }] } } },
+    { type: "tool/result", seq: 3, data: { message: { role: "tool", content: [{ type: "text", text: "tool output" }] } } },
+  ] };
+  let options;
+  const deps = {
+    sessions: { get: () => undefined },
+    sessionQuery: { readSurface: async (id) => { assert.equal(id, "s1"); readSurface++; return surface; } },
+    agentDefaultModel: { currentSelection: () => ({ provider: "p", model: "m", reasoningEffort: "high" }) },
+    llm: { stream(o) { options = o; return good(); } },
+  };
+  assert.equal("inspectSession" in deps.sessionQuery, false);
+  const engine = createPredictor(deps, {});
+  const version = (await engine.snapshot(req())).contextVersion;
+  const out = await engine.predict(req({ contextVersion: version }));
+  assert.equal(out.ok, true);
+  assert.equal(readSurface, 3, "snapshot plus before/after model context checks");
+  const prompt = JSON.stringify(options.messages);
+  assert.match(prompt, /cold question/);
+  assert.match(prompt, /cold answer/);
+  assert.doesNotMatch(prompt, /hidden instructions|tool output/);
+  await engine.dispose();
+});
+test("cold context changes between snapshot and model call are rejected", async () => {
+  const { createPredictor } = await load();
+  let surface = { events: [{ type: "user/message", seq: 0, data: { role: "user", content: [{ type: "text", text: "first" }] } }] };
+  const deps = {
+    sessions: { get: () => undefined },
+    sessionQuery: { readSurface: async () => surface },
+    agentDefaultModel: { currentSelection: () => ({ provider: "p", model: "m" }) },
+    llm: { stream() { surface = { events: [...surface.events, { type: "assistant/message", seq: 1, data: { message: { role: "assistant", content: [{ type: "text", text: "second" }] } } }] }; return good(); } },
+  };
+  const engine = createPredictor(deps, {});
+  const version = (await engine.snapshot(req())).contextVersion;
+  assert.equal((await engine.predict(req({ contextVersion: version }))).error.code, "stale-context");
+  await engine.dispose();
 });
 test("global concurrent cap is enforced", async () => {
   const f = await setup(() => ({ [Symbol.asyncIterator]() {

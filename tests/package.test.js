@@ -13,13 +13,11 @@ test('published metadata is complete and not private', () => {
   assert.ok(pkg.repository?.url.includes('let5sne/dsh-input-predict'))
 })
 
-test('the DSH range covers the whole 0.2.2 series rather than one prerelease build', () => {
-  // A fixed prerelease pin made DSH silently skip this plugin after upgrading
-  // from rc.3 to rc.5; keep the range broad within the verified minor.
-  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.3 <0.2.3-0')
+test('the DSH 0.3 range starts at the verified rc.3 build and does not pin one prerelease', () => {
+  assert.equal(pkg.engines.dsh, '^0.3.0-rc.3')
   for (const [name, range] of Object.entries(pkg.peerDependencies)) {
     if (!name.startsWith('@deepseek-ai/dsh-')) continue
-    assert.match(range, /^>=0\.2\.2-rc\.3 </, `${name} must not pin one DSH build`)
+    assert.equal(range, '^0.3.0-rc.3', `${name} must match the DSH 0.3 runtime`)
   }
 })
 

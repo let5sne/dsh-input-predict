@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 /** Identifies the loaded Host code; bump with each Host behavior change. */
-const HOST_BUILD = "20261120-host-rc5";
+const HOST_BUILD = "20261217-host-session-query";
 const DEFAULTS = Object.freeze({
   enabled: true,
   debounceMs: 900,
@@ -28,20 +28,16 @@ const identity = (r) => ({ sessionId: r?.sessionId ?? null, requestId: r?.reques
 function validate(r) {
   if (!r || typeof r !== "object" || Array.isArray(r) || !["sessionId", "requestId"].every((k) => typeof r[k] === "string" && r[k].length > 0 && r[k].length <= 256) || !Number.isSafeInteger(r.draftRev) || r.draftRev < 0) throw fail("invalid-request");
 }
-function capture(session, config) {
-  const surface = session.surface;
-  // inspectSession's getter must return detached values synchronously.
-  const all = session.deriveMessages()
-    .filter((message) => message.role === "user" || message.role === "assistant")
+function shape(messages, nodes, config) {
+  const all = messages
+    .filter((message) => message && (message.role === "user" || message.role === "assistant"))
     .map((message) => ({
       role: message.role,
-      text: message.content.filter((block) => block.type === "text")
-        .map((block) => block.text).join(""),
+      text: Array.isArray(message.content) ? message.content.filter((block) => block.type === "text")
+        .map((block) => block.text).join("") : "",
     }));
   const contextVersion = createHash("sha256").update(JSON.stringify({
-    nodes: [...surface.nodes],
-    contentGeneration: surface.contentGeneration,
-    replaceGeneration: surface.replaceGeneration,
+    nodes: [...nodes],
     messages: all,
   })).digest("hex");
   let remaining = config.historyChars;
@@ -65,6 +61,25 @@ function capture(session, config) {
     lastAssistantMessage: lastOf("assistant").slice(-4000),
     recentUserMessages: earlierUsers,
   };
+}
+/** Live sessions arrive as a Session; read its model messages directly. */
+function capture(session, config) {
+  return shape(session.deriveMessages(), session.surface.nodes, config);
+}
+/**
+ * Cold sessions arrive as SessionQuery's current surface snapshot (surfaceOp
+ * already applied by the service). Only the two roles we predict from matter.
+ */
+function captureSurface(surfaceSnapshot, config) {
+  if (!surfaceSnapshot || !Array.isArray(surfaceSnapshot.events)) throw fail("unavailable");
+  const messages = [];
+  const nodes = [];
+  for (const event of surfaceSnapshot.events) {
+    nodes.push(event.seq);
+    if (event.type === "user/message") messages.push(event.data);
+    else if (event.type === "assistant/message") messages.push(event.data?.message);
+  }
+  return shape(messages, nodes, config);
 }
 /** Normalization for duplicate checks: case, whitespace, and punctuation are irrelevant. */
 function normalize(text) {
@@ -160,7 +175,16 @@ function createPredictor(deps, input = {}) {
   const active = new Set();
   const sessions = new Set();
   const last = new Map();
-  const read = (id, signal) => raceAbort(deps.sessionQuery.inspectSession(id, (s) => capture(s, config), signal), signal);
+  const read = async (id, signal) => {
+    if (signal?.aborted) throw signal.reason ?? fail("cancelled");
+    // DSH 0.3 keeps live sessions in ctx.sessions; deriveMessages is cheap and
+    // applies registered message projections. Cold sessions use the 0.3
+    // SessionQuery surface reader (inspectSession was removed in 0.2.2-rc.5).
+    const live = typeof deps.sessions?.get === "function" ? deps.sessions.get(id) : undefined;
+    if (live) return capture(live, config);
+    const surface = await raceAbort(deps.sessionQuery.readSurface(id), signal);
+    return captureSurface(surface, config);
+  };
   const publicConfig = () => ({ build: HOST_BUILD, enabled: config.enabled, debounceMs: config.debounceMs, limits: Object.fromEntries(Object.entries(config).filter(([k]) => k in DEFAULTS && !["enabled", "debounceMs"].includes(k))) });
   async function snapshot(request, signal) {
     let timer;

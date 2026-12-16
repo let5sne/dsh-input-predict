@@ -1,5 +1,12 @@
 # 更新记录
 
+## 2.0.0 — 2026-12-17
+
+- 适配 DSH 0.3.x（已验证 `0.3.0-rc.3`）：`engines.dsh` 设为 `^0.3.0-rc.3`，typert-protocol 与 schemastery 依赖同步更新。
+- 移除对已删除的 `sessionQuery.inspectSession` 的调用：运行中的会话通过 `ctx.sessions.get()` 派生消息，冷会话通过 `sessionQuery.readSurface()` 读取当前有效消息面。
+- 重新核对 0.3.0-rc.3 的输入区 DOM、Slot 列表项根节点、占位几何、输入动作、快捷键和 Remote 契约。
+- 不兼容 DSH 0.2.2；旧版本请继续使用 1.0.1。
+
 ## 1.0.1 — 2026-11-20
 
 - 兼容 DSH 0.2.2 系列：`engines.dsh` 从固定的 `0.2.2-rc.3` 放宽为 `>=0.2.2-rc.3 <0.2.3-0`。此前 DSH 升级到 `0.2.2-rc.5` 后，固定版本不满足兼容检查，插件不会被加载。

@@ -1,6 +1,6 @@
 {
   "name": "@let5sne/dsh-input-predict",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "Predicts your next message and shows it as the empty composer's placeholder, with Tab to accept",
   "license": "MIT",
   "author": "let5sne",
@@ -44,7 +44,7 @@
     "url": "https://github.com/let5sne/dsh-input-predict/issues"
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.3 <0.2.3-0",
+    "dsh": "^0.3.0-rc.3",
     "node": ">=22"
   },
   "publishConfig": {
@@ -54,8 +54,8 @@
     "esbuild": "^0.25.0"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-typert-protocol": ">=0.2.2-rc.3 <0.2.3-0",
-    "@deepseek-ai/schemastery": "~3.19.0"
+    "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.3",
+    "@deepseek-ai/schemastery": "^3.20.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-typert-protocol": {
