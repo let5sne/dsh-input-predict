@@ -27,6 +27,7 @@ function fixture() {
   // DSH SlotOutlet always renders this anchor, even when MenuView returns null.
   const overlay = new El('DIV', { 'data-composer-overlay': '' });
   const outlet = new El('DIV', { 'data-slot': 'conversation.input.overlay' });
+  overlay.ownerDocument = doc; outlet.ownerDocument = doc;
   overlay.append(outlet); card.append(overlay);
   const editor = new El('DIV', { 'data-composer-input': '', contenteditable: 'true', 'data-phase': 'plain' }); card.append(editor);
   const p = new El('P'); editor.append(p); const node = text('hello'); p.append(node);
@@ -87,6 +88,20 @@ test('the plugin hint inside the overlay slot does not block itself', () => {
   const menu = new El('DIV', { 'data-trigger-menu': '' });
   f.outlet.append(menu);
   assert.equal(b.snapshot().eligible, false, 'a real menu beside the hint still blocks');
+  b.dispose();
+});
+test('DSH 0.3 list item roots wrap our hint without blocking it, real menus still block', () => {
+  const f = fixture();
+  const item = new El('DIV', { 'data-slot-item': '' });
+  f.outlet.append(item);
+  const hint = new El('DIV', { 'data-input-predict-hint': '' });
+  hint.append(text('继续下一步'));
+  item.append(hint);
+  const b = module.createInputBridge({ ...f.options, anchor: hint });
+  assert.equal(hint.closest('[data-composer-seat]'), f.seat);
+  assert.equal(b.snapshot().eligible, true);
+  f.outlet.append(new El('DIV', { 'data-slot-item': '' }), new El('DIV', { 'data-trigger-menu': '' }));
+  assert.equal(b.snapshot().eligible, false);
   b.dispose();
 });
 test('an anchor rendered inside the composer card maps to the same editor', () => {
